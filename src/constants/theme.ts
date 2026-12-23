@@ -1,65 +1,109 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
- */
-
-import '@/global.css';
-
 import { Platform } from 'react-native';
 
-export const Colors = {
+export interface ThemePalette {
+  mode: 'light' | 'dark';
+  primary: string;
+  primaryForeground: string;
+  primaryMuted: string;
+  background: string;
+  surface: string;
+  surfaceElevated: string;
+  border: string;
+  borderSubtle: string;
+  text: string;
+  textSecondary: string;
+  textMuted: string;
+  success: string;
+  successMuted: string;
+  warning: string;
+  warningMuted: string;
+  danger: string;
+  dangerMuted: string;
+  info: string;
+  infoMuted: string;
+  tabBar: string;
+  tabBarBorder: string;
+}
+
+export const Colors: Record<'light' | 'dark', ThemePalette> = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    mode: 'light',
+    primary: '#2563EB',
+    primaryForeground: '#FFFFFF',
+    primaryMuted: '#DBEAFE',
+    background: '#F8FAFC',
+    surface: '#FFFFFF',
+    surfaceElevated: '#F1F5F9',
+    border: '#CBD5E1',
+    borderSubtle: '#E2E8F0',
+    text: '#0F172A',
+    textSecondary: '#475569',
+    textMuted: '#94A3B8',
+    success: '#16A34A',
+    successMuted: '#DCFCE7',
+    warning: '#D97706',
+    warningMuted: '#FEF3C7',
+    danger: '#DC2626',
+    dangerMuted: '#FEE2E2',
+    info: '#0284C7',
+    infoMuted: '#E0F2FE',
+    tabBar: '#FFFFFF',
+    tabBarBorder: '#E2E8F0',
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    mode: 'dark',
+    primary: '#3B82F6',
+    primaryForeground: '#FFFFFF',
+    primaryMuted: '#1E3A8A',
+    background: '#0B1120',
+    surface: '#111827',
+    surfaceElevated: '#1E293B',
+    border: '#334155',
+    borderSubtle: '#1E293B',
+    text: '#F8FAFC',
+    textSecondary: '#94A3B8',
+    textMuted: '#64748B',
+    success: '#22C55E',
+    successMuted: '#14532D',
+    warning: '#F59E0B',
+    warningMuted: '#78350F',
+    danger: '#EF4444',
+    dangerMuted: '#7F1D1D',
+    info: '#38BDF8',
+    infoMuted: '#0C4A6E',
+    tabBar: '#111827',
+    tabBarBorder: '#1E293B',
   },
+};
+
+export const Spacing = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  xxl: 32,
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export const Radii = {
+  sm: 6,
+  md: 10,
+  lg: 14,
+  xl: 20,
+  full: 9999,
+} as const;
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
-    serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
-    rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {
     sans: 'normal',
-    serif: 'serif',
-    rounded: 'normal',
     mono: 'monospace',
   },
   web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
+    sans: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
   },
 });
-
-export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
-} as const;
-
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
