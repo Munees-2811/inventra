@@ -84,7 +84,12 @@ export const companyService = {
     });
 
     if (error) {
-      throw error;
+      if (error.code === '23505') {
+        throw new Error(
+          `A company workspace with the slug "${input.slug}" already exists. Try a different name.`
+        );
+      }
+      throw new Error(error.message || 'Unable to create company workspace.');
     }
 
     return data;

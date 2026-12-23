@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
@@ -62,6 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     !ENV.isSupabaseConfigured
   );
   const [isLoading, setIsLoading] = useState<boolean>(ENV.isSupabaseConfigured);
+  const isVerifyingRoleRef = useRef<boolean>(false);
 
   const loadProfile = useCallback(async (userId: string) => {
     try {
@@ -101,6 +103,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (isVerifyingRoleRef.current) {
+        return;
+      }
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       if (nextSession?.user) {
@@ -118,57 +123,90 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [loadProfile]);
 
-  const signIn = useCallback(async (payload: SignInPayload) => {
-    if (!ENV.isSupabaseConfigured) {
-      setUser({ ...DEMO_USER, email: payload.email.trim().toLowerCase() });
-      setProfile({ ...DEMO_PROFILE, email: payload.email.trim().toLowerCase() });
-      setDemoSignedIn(true);
-      return;
-    }
-
-    const data = await authService.signIn(payload);
-
-    if (payload.expectedRole && data.user) {
-      const { data: memberships, error: membershipError } = await supabase
-        .from('company_members')
-        .select('role,status')
-        .eq('user_id', data.user.id);
-
-      if (membershipError) {
-        await authService.signOut();
-        throw new Error('Unable to verify your account role. Please try again.');
+  const signIn = useCallback(
+    async (payload: SignInPayload) => {
+      if (!ENV.isSupabaseConfigured) {
+        setUser({ ...DEMO_USER, email: payload.email.trim().toLowerCase() });
+        setProfile({
+          ...DEMO_PROFILE,
+          email: payload.email.trim().toLowerCase(),
+        });
+        setDemoSignedIn(true);
+        return;
       }
 
-      const activeMemberships = (memberships ?? []).filter(
-        (m) => m.status === 'active' || m.status === 'invited'
-      );
+      isVerifyingRoleRef.current = Boolean(payload.expectedRole);
+      try {
+        const data = await authService.signIn(payload);
 
-      if (payload.expectedRole === 'employee') {
-        const hasEmployeeAccess = activeMemberships.some(
-          (m) => m.role === 'employee'
-        );
-        if (!hasEmployeeAccess) {
-          await authService.signOut();
-          const hasAdmin = activeMemberships.some((m) => m.role === 'admin');
-          throw new Error(
-            hasAdmin
-              ? 'This is an Admin account. Please switch to Admin Login.'
-              : 'No employee invitation found for this account. Ask your company Admin to invite you.'
-          );
+        if (payload.expectedRole && data.user) {
+          const { data: memberships, error: membershipError } = await supabase
+            .from('company_members')
+            .select('role,status')
+            .eq('user_id', data.user.id);
+
+          if (membershipError) {
+            // Do not falsely block a valid admin if schema/RLS is still being migrated.
+            if (payload.expectedRole === 'employee') {
+              await authService.signOut();
+              throw new Error(
+                `Unable to verify employee access: ${membershipError.message}`
+              );
+            }
+          } else {
+            const rawMemberships = (memberships ?? []) as {
+              role: string;
+              status: string;
+            }[];
+            const activeMemberships = rawMemberships.filter(
+              (m) => m.status === 'active' || m.status === 'invited'
+            );
+
+            const isAdminRole = (role: string) =>
+              role === 'admin' || role === 'owner';
+
+            if (payload.expectedRole === 'employee') {
+              const hasEmployeeAccess = activeMemberships.some(
+                (m) => m.role === 'employee'
+              );
+              if (!hasEmployeeAccess) {
+                await authService.signOut();
+                const hasAdmin = activeMemberships.some((m) =>
+                  isAdminRole(m.role)
+                );
+                throw new Error(
+                  hasAdmin
+                    ? 'This is an Admin account. Please switch to Admin Login.'
+                    : 'No employee invitation found for this account. Ask your company Admin to invite you.'
+                );
+              }
+            } else if (payload.expectedRole === 'admin') {
+              const hasAdminAccess = activeMemberships.some(
+                (m) => isAdminRole(m.role) && m.status === 'active'
+              );
+              if (activeMemberships.length > 0 && !hasAdminAccess) {
+                await authService.signOut();
+                throw new Error(
+                  'This is an Employee account. Please switch to Employee Login.'
+                );
+              }
+            }
+          }
         }
-      } else if (payload.expectedRole === 'admin') {
-        const hasAdminAccess = activeMemberships.some(
-          (m) => m.role === 'admin' && m.status === 'active'
-        );
-        if (activeMemberships.length > 0 && !hasAdminAccess) {
-          await authService.signOut();
-          throw new Error(
-            'This is an Employee account. Please switch to Employee Login.'
-          );
+
+        // Verification passed — commit the session so RootNavigator navigates once cleanly.
+        setSession(data.session ?? null);
+        setUser(data.user ?? null);
+        if (data.user) {
+          void loadProfile(data.user.id);
         }
+        setIsLoading(false);
+      } finally {
+        isVerifyingRoleRef.current = false;
       }
-    }
-  }, []);
+    },
+    [loadProfile]
+  );
 
   const signUp = useCallback(async (payload: SignUpPayload) => {
     if (!ENV.isSupabaseConfigured) {

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Animated,
   Modal,
   Pressable,
   ScrollView,
@@ -7,284 +8,497 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { router, usePathname } from 'expo-router';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Layers,
+  LogOut,
+  Moon,
+  Sun,
+  X,
+} from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppText, Badge } from '@/components/ui';
+import { AppText, Badge, ConfirmDialog } from '@/components/ui';
+import {
+  getSidebarItemsForRole,
+  type NavItem,
+} from '@/constants/navigation';
 import { ROLE_LABELS } from '@/constants/roles';
 import { Radii, Spacing } from '@/constants/theme';
-import { MOCK_PRODUCTS } from '@/data/mock-inventory';
+import { useAuth } from '@/hooks/use-auth';
 import { useTenant } from '@/hooks/use-tenant';
 import { useTheme } from '@/hooks/use-theme';
+import { getInitials } from '@/utilities/formatters';
 
 interface SideMenuModalProps {
   visible: boolean;
   onClose: () => void;
+  notificationCount?: number;
 }
 
-interface ModuleItem {
-  label: string;
-  subtitle: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  route:
-    | '/modules/warehouses'
-    | '/modules/suppliers'
-    | '/modules/team'
-    | '/modules/alerts';
-  badgeCount?: number;
+function normalizePath(route: string): string {
+  return route.replace('/(tabs)', '').replace(/\/+$/, '') || '/';
 }
 
-export function SideMenuModal({ visible, onClose }: SideMenuModalProps) {
+export function SideMenuModal({
+  visible,
+  onClose,
+  notificationCount = 0,
+}: SideMenuModalProps) {
   const { palette, isDark, setPreference } = useTheme();
-  const { activeCompany, memberships, switchCompany } = useTenant();
+  const { user, profile, signOut } = useAuth();
+  const { activeCompany, activeRole, memberships, switchCompany } = useTenant();
+  const pathname = usePathname();
   const { width } = useWindowDimensions();
 
-  const drawerWidth = Math.min(width * 0.82, 340);
-  const lowStockCount = MOCK_PRODUCTS.filter(
-    (p) => p.status !== 'in_stock'
-  ).length;
+  const drawerWidth = Math.min(width * 0.84, 340);
+  const [translateX] = useState(() => new Animated.Value(-drawerWidth));
+  const [fadeAnim] = useState(() => new Animated.Value(0));
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
-  const moduleItems: ModuleItem[] = [
-    {
-      label: 'Warehouses',
-      subtitle: 'Hubs, capacity & utilization',
-      icon: 'business-outline',
-      route: '/modules/warehouses',
-    },
-    {
-      label: 'Suppliers',
-      subtitle: 'Vendors & lead times',
-      icon: 'boat-outline',
-      route: '/modules/suppliers',
-    },
-    {
-      label: 'Team & Roles',
-      subtitle: 'Access control & invites',
-      icon: 'people-outline',
-      route: '/modules/team',
-    },
-    {
-      label: 'Low Stock Alerts',
-      subtitle: 'Items below reorder point',
-      icon: 'notifications-outline',
-      route: '/modules/alerts',
-      badgeCount: lowStockCount,
-    },
-  ];
+  const items = getSidebarItemsForRole(activeRole);
+  const displayName =
+    profile?.full_name || user?.email?.split('@')[0] || 'User';
+  const roleLabel = activeRole ? ROLE_LABELS[activeRole] : 'Member';
 
-  const navigateTo = (route: ModuleItem['route']) => {
-    onClose();
-    router.push(route);
+  useEffect(() => {
+    if (visible) {
+      translateX.setValue(-drawerWidth);
+      fadeAnim.setValue(0);
+      Animated.parallel([
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: 240,
+          useNativeDriver: true,
+        }),
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }
+  }, [drawerWidth, fadeAnim, translateX, visible]);
+
+  const handleClose = () => {
+    Animated.parallel([
+      Animated.timing(translateX, {
+        toValue: -drawerWidth,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 160,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      onClose();
+    });
   };
 
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleNavigate = (item: NavItem) => {
+    if (item.action === 'logout') {
+      setLogoutConfirmOpen(true);
+      return;
+    }
+    if (item.children && item.children.length > 0) {
+      toggleExpand(item.id);
+      return;
+    }
+    if (item.route) {
+      const target = item.route;
+      handleClose();
+      setTimeout(() => {
+        router.push(target);
+      }, 60);
+    }
+  };
+
+  const currentPath = normalizePath(pathname);
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-    >
-      <View style={styles.backdrop}>
-        <View
-          style={[
-            styles.drawer,
-            {
-              width: drawerWidth,
-              backgroundColor: palette.surface,
-              borderRightColor: palette.borderSubtle,
-            },
-          ]}
-        >
-          <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-            <View
-              style={[
-                styles.brandHeader,
-                { borderBottomColor: palette.borderSubtle },
-              ]}
-            >
-              <View style={styles.brandRow}>
+    <>
+      <Modal
+        visible={visible}
+        transparent
+        animationType="none"
+        onRequestClose={handleClose}
+      >
+        <View style={styles.root}>
+          <Animated.View
+            style={[
+              styles.backdrop,
+              { opacity: fadeAnim },
+            ]}
+          >
+            <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+          </Animated.View>
+
+          <Animated.View
+            style={[
+              styles.drawer,
+              {
+                width: drawerWidth,
+                backgroundColor: palette.surface,
+                borderRightColor: palette.borderSubtle,
+                transform: [{ translateX }],
+              },
+            ]}
+          >
+            <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+              {/* Company Logo & Name Header */}
+              <View
+                style={[
+                  styles.brandHeader,
+                  { borderBottomColor: palette.borderSubtle },
+                ]}
+              >
+                <View style={styles.brandRow}>
+                  <View
+                    style={[
+                      styles.brandIcon,
+                      { backgroundColor: palette.primaryMuted },
+                    ]}
+                  >
+                    <Layers size={22} color={palette.primary} />
+                  </View>
+                  <View style={styles.brandText}>
+                    <AppText variant="heading" numberOfLines={1}>
+                      {activeCompany?.name ?? 'InventoryPro'}
+                    </AppText>
+                    <AppText variant="caption" tone="secondary">
+                      InventoryPro ·{' '}
+                      {activeRole === 'admin'
+                        ? 'Admin Portal'
+                        : activeRole === 'employee'
+                          ? 'Employee Portal'
+                          : 'Workspace Setup'}
+                    </AppText>
+                  </View>
+                </View>
+                <Pressable
+                  onPress={handleClose}
+                  hitSlop={10}
+                  accessibilityLabel="Close navigation drawer"
+                >
+                  <X size={20} color={palette.textSecondary} />
+                </Pressable>
+              </View>
+
+              {/* Current User Profile Banner */}
+              <View
+                style={[
+                  styles.userBanner,
+                  {
+                    backgroundColor: palette.surfaceElevated,
+                    borderBottomColor: palette.borderSubtle,
+                  },
+                ]}
+              >
                 <View
                   style={[
-                    styles.brandIcon,
+                    styles.userAvatar,
                     { backgroundColor: palette.primaryMuted },
                   ]}
                 >
-                  <Ionicons
-                    name="layers-outline"
-                    size={22}
-                    color={palette.primary}
-                  />
-                </View>
-                <View style={styles.brandText}>
-                  <AppText variant="heading">InventoryPro</AppText>
-                  <AppText variant="caption" tone="secondary">
-                    Enterprise SaaS Suite
+                  <AppText variant="label" tone="primary">
+                    {getInitials(displayName)}
                   </AppText>
                 </View>
-              </View>
-              <Pressable onPress={onClose} hitSlop={8}>
-                <Ionicons
-                  name="close"
-                  size={22}
-                  color={palette.textSecondary}
+                <View style={styles.userMeta}>
+                  <AppText variant="label" numberOfLines={1}>
+                    {displayName}
+                  </AppText>
+                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                    {user?.email ?? ''}
+                  </AppText>
+                </View>
+                <Badge
+                  label={roleLabel}
+                  tone={activeRole === 'admin' ? 'primary' : 'success'}
                 />
-              </Pressable>
-            </View>
+              </View>
 
-            <ScrollView
-              contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
-            >
-              <View style={styles.section}>
-                <AppText variant="caption" tone="muted" weight="600">
-                  ACTIVE WORKSPACE
-                </AppText>
-                <View style={styles.workspaceList}>
-                  {memberships.map((membership) => {
-                    const isSelected =
-                      activeCompany?.id === membership.company_id;
+              <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+              >
+                {/* Workspace Switcher when user belongs to multiple companies */}
+                {memberships.length > 1 ? (
+                  <View style={styles.section}>
+                    <AppText variant="caption" tone="muted" weight="600">
+                      SWITCH WORKSPACE
+                    </AppText>
+                    <View style={styles.workspaceList}>
+                      {memberships.map((membership) => {
+                        const isSelected =
+                          activeCompany?.id === membership.company_id;
+                        return (
+                          <Pressable
+                            key={membership.id}
+                            onPress={() => {
+                              void switchCompany(membership.company_id);
+                            }}
+                            style={[
+                              styles.workspaceItem,
+                              {
+                                backgroundColor: isSelected
+                                  ? palette.primaryMuted
+                                  : palette.surfaceElevated,
+                                borderColor: isSelected
+                                  ? palette.primary
+                                  : 'transparent',
+                              },
+                            ]}
+                          >
+                            <View style={styles.workspaceMeta}>
+                              <AppText
+                                variant="caption"
+                                weight="600"
+                                tone={isSelected ? 'primary' : 'default'}
+                                numberOfLines={1}
+                              >
+                                {membership.company.name}
+                              </AppText>
+                              <AppText variant="caption" tone="secondary">
+                                {ROLE_LABELS[membership.role]}
+                              </AppText>
+                            </View>
+                            {isSelected ? (
+                              <CheckCircle2 size={16} color={palette.primary} />
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Role-Specific Navigation Items */}
+                {!activeRole ? (
+                  <View
+                    style={[
+                      styles.setupNotice,
+                      {
+                        backgroundColor: palette.surfaceElevated,
+                        borderColor: palette.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <AppText variant="label">Workspace not linked yet</AppText>
+                    <AppText variant="caption" tone="secondary">
+                      Open Set Up Company Workspace below to create your company
+                      (Admin), or ask your Admin to invite this email (Employee).
+                    </AppText>
+                  </View>
+                ) : null}
+
+                <View style={styles.navList}>
+                  {items.map((item) => {
+                    const isLogout = item.action === 'logout';
+                    const hasChildren = Boolean(item.children?.length);
+                    const isExpanded = Boolean(expandedIds[item.id]);
+                    const itemPath =
+                      typeof item.route === 'string'
+                        ? normalizePath(item.route)
+                        : null;
+                    const isActive =
+                      !hasChildren &&
+                      !isLogout &&
+                      itemPath !== null &&
+                      currentPath === itemPath;
+
+                    const IconComponent = isLogout ? LogOut : item.icon;
+                    const iconColor = isLogout
+                      ? palette.danger
+                      : isActive
+                        ? palette.primary
+                        : palette.textSecondary;
+
                     return (
-                      <Pressable
-                        key={membership.id}
-                        onPress={() => {
-                          void switchCompany(membership.company_id);
-                        }}
-                        style={[
-                          styles.workspaceItem,
-                          {
-                            backgroundColor: isSelected
-                              ? palette.primaryMuted
-                              : palette.surfaceElevated,
-                            borderColor: isSelected
-                              ? palette.primary
-                              : 'transparent',
-                          },
-                        ]}
-                      >
-                        <View style={styles.workspaceMeta}>
+                      <View key={item.id} style={styles.navGroup}>
+                        <Pressable
+                          onPress={() => handleNavigate(item)}
+                          style={({ pressed }) => [
+                            styles.navItem,
+                            {
+                              backgroundColor: isActive
+                                ? palette.primaryMuted
+                                : pressed
+                                  ? palette.surfaceElevated
+                                  : 'transparent',
+                            },
+                          ]}
+                        >
+                          <IconComponent size={19} color={iconColor} />
                           <AppText
                             variant="label"
-                            tone={isSelected ? 'primary' : 'default'}
+                            tone={
+                              isLogout
+                                ? 'danger'
+                                : isActive
+                                  ? 'primary'
+                                  : 'default'
+                            }
+                            style={styles.navLabel}
                             numberOfLines={1}
                           >
-                            {membership.company.name}
+                            {item.label}
                           </AppText>
-                          <AppText variant="caption" tone="secondary">
-                            {ROLE_LABELS[membership.role]} •{' '}
-                            {membership.company.currency}
-                          </AppText>
-                        </View>
-                        {isSelected ? (
-                          <Ionicons
-                            name="checkmark-circle"
-                            size={18}
-                            color={palette.primary}
-                          />
+
+                          {item.badgeKey === 'notifications' &&
+                          notificationCount > 0 ? (
+                            <Badge
+                              label={String(notificationCount)}
+                              tone="warning"
+                            />
+                          ) : hasChildren ? (
+                            isExpanded ? (
+                              <ChevronDown
+                                size={16}
+                                color={palette.textMuted}
+                              />
+                            ) : (
+                              <ChevronRight
+                                size={16}
+                                color={palette.textMuted}
+                              />
+                            )
+                          ) : null}
+                        </Pressable>
+
+                        {hasChildren && isExpanded ? (
+                          <View
+                            style={[
+                              styles.subList,
+                              { borderLeftColor: palette.borderSubtle },
+                            ]}
+                          >
+                            {item.children?.map((sub) => {
+                              const SubIcon = sub.icon;
+                              const subPath =
+                                typeof sub.route === 'string'
+                                  ? normalizePath(sub.route)
+                                  : null;
+                              const subActive =
+                                subPath !== null && currentPath === subPath;
+                              return (
+                                <Pressable
+                                  key={sub.id}
+                                  onPress={() => {
+                                    handleClose();
+                                    setTimeout(() => {
+                                      router.push(sub.route);
+                                    }, 60);
+                                  }}
+                                  style={({ pressed }) => [
+                                    styles.subItem,
+                                    {
+                                      backgroundColor: pressed
+                                        ? palette.surfaceElevated
+                                        : 'transparent',
+                                    },
+                                  ]}
+                                >
+                                  <SubIcon
+                                    size={15}
+                                    color={
+                                      subActive
+                                        ? palette.primary
+                                        : palette.textMuted
+                                    }
+                                  />
+                                  <AppText
+                                    variant="caption"
+                                    weight={subActive ? '600' : '500'}
+                                    tone={subActive ? 'primary' : 'secondary'}
+                                    numberOfLines={1}
+                                  >
+                                    {sub.label}
+                                  </AppText>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
                         ) : null}
-                      </Pressable>
+                      </View>
                     );
                   })}
                 </View>
-              </View>
+              </ScrollView>
 
-              <View style={styles.section}>
-                <AppText variant="caption" tone="muted" weight="600">
-                  OPERATIONS MODULES
-                </AppText>
-                <View style={styles.moduleList}>
-                  {moduleItems.map((item) => (
-                    <Pressable
-                      key={item.route}
-                      onPress={() => navigateTo(item.route)}
-                      style={({ pressed }) => [
-                        styles.moduleRow,
-                        {
-                          backgroundColor: pressed
-                            ? palette.surfaceElevated
-                            : 'transparent',
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.moduleIcon,
-                          { backgroundColor: palette.surfaceElevated },
-                        ]}
-                      >
-                        <Ionicons
-                          name={item.icon}
-                          size={19}
-                          color={palette.primary}
-                        />
-                      </View>
-                      <View style={styles.moduleText}>
-                        <AppText variant="label">{item.label}</AppText>
-                        <AppText variant="caption" tone="secondary">
-                          {item.subtitle}
-                        </AppText>
-                      </View>
-                      {item.badgeCount ? (
-                        <Badge
-                          label={String(item.badgeCount)}
-                          tone="warning"
-                        />
-                      ) : (
-                        <Ionicons
-                          name="chevron-forward"
-                          size={16}
-                          color={palette.textMuted}
-                        />
-                      )}
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-            </ScrollView>
-
-            <View
-              style={[
-                styles.footer,
-                { borderTopColor: palette.borderSubtle },
-              ]}
-            >
-              <Pressable
-                onPress={() => setPreference(isDark ? 'light' : 'dark')}
+              {/* Theme Toggle Footer */}
+              <View
                 style={[
-                  styles.themeToggle,
-                  { backgroundColor: palette.surfaceElevated },
+                  styles.footer,
+                  { borderTopColor: palette.borderSubtle },
                 ]}
               >
-                <Ionicons
-                  name={isDark ? 'sunny-outline' : 'moon-outline'}
-                  size={18}
-                  color={palette.text}
-                />
-                <AppText variant="label">
-                  {isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                </AppText>
-              </Pressable>
-            </View>
-          </SafeAreaView>
+                <Pressable
+                  onPress={() => setPreference(isDark ? 'light' : 'dark')}
+                  style={[
+                    styles.themeToggle,
+                    { backgroundColor: palette.surfaceElevated },
+                  ]}
+                >
+                  {isDark ? (
+                    <Sun size={17} color={palette.text} />
+                  ) : (
+                    <Moon size={17} color={palette.text} />
+                  )}
+                  <AppText variant="label">
+                    {isDark ? 'Light Mode' : 'Dark Mode'}
+                  </AppText>
+                </Pressable>
+              </View>
+            </SafeAreaView>
+          </Animated.View>
         </View>
-        <Pressable style={styles.dismissArea} onPress={onClose} />
-      </View>
-    </Modal>
+      </Modal>
+
+      <ConfirmDialog
+        visible={logoutConfirmOpen}
+        title="Sign Out"
+        message="Are you sure you want to log out of InventoryPro?"
+        confirmLabel="Logout"
+        destructive
+        onConfirm={() => {
+          setLogoutConfirmOpen(false);
+          onClose();
+          void signOut();
+        }}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  root: {
     flex: 1,
     flexDirection: 'row',
-    backgroundColor: 'rgba(2, 6, 23, 0.5)',
   },
-  dismissArea: {
-    flex: 1,
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(2, 6, 23, 0.52)',
   },
   drawer: {
     height: '100%',
     borderRightWidth: 1,
+    zIndex: 2,
   },
   safeArea: {
     flex: 1,
@@ -296,8 +510,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
     borderBottomWidth: 1,
+    gap: Spacing.sm,
   },
   brandRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
@@ -310,14 +526,36 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandText: {
+    flex: 1,
+    gap: 1,
+  },
+  userBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: 1,
+    gap: Spacing.sm,
+  },
+  userAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  userMeta: {
+    flex: 1,
     gap: 1,
   },
   scrollContent: {
-    padding: Spacing.lg,
-    gap: Spacing.xl,
+    padding: Spacing.md,
+    gap: Spacing.md,
+    paddingBottom: Spacing.xl,
   },
   section: {
-    gap: Spacing.sm,
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.xs,
   },
   workspaceList: {
     gap: Spacing.xs,
@@ -326,7 +564,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
     borderRadius: Radii.md,
     borderWidth: 1,
   },
@@ -334,30 +573,46 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 1,
   },
-  moduleList: {
-    gap: Spacing.xs,
+  navList: {
+    gap: 2,
   },
-  moduleRow: {
+  setupNotice: {
+    padding: Spacing.md,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    gap: 4,
+    marginBottom: Spacing.xs,
+  },
+  navGroup: {
+    gap: 2,
+  },
+  navItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
     borderRadius: Radii.md,
-    gap: Spacing.md,
+    gap: Spacing.sm,
   },
-  moduleIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moduleText: {
+  navLabel: {
     flex: 1,
-    gap: 1,
+  },
+  subList: {
+    marginLeft: 24,
+    paddingLeft: Spacing.md,
+    borderLeftWidth: 1,
+    gap: 2,
+  },
+  subItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingVertical: 8,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: Radii.sm,
   },
   footer: {
-    padding: Spacing.lg,
+    padding: Spacing.md,
     borderTopWidth: 1,
   },
   themeToggle: {

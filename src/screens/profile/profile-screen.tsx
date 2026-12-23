@@ -44,6 +44,7 @@ export function ProfileScreen() {
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const [companyName, setCompanyName] = useState('');
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [fullName, setFullName] = useState(profile?.full_name ?? '');
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
 
@@ -51,18 +52,36 @@ export function ProfileScreen() {
   const initials = getInitials(displayName);
 
   const handleCreateWorkspace = async () => {
-    if (companyName.trim().length < 2) {
+    const trimmedName = companyName.trim();
+    if (trimmedName.length < 2) {
       setWorkspaceError('Enter a company name (at least 2 characters).');
       return;
     }
 
+    const slug = slugify(trimmedName);
+    if (!slug) {
+      setWorkspaceError('Use letters or numbers in your company name.');
+      return;
+    }
+
     setWorkspaceError(null);
-    await createCompany({
-      name: companyName.trim(),
-      slug: slugify(companyName),
-    });
-    setCompanyName('');
-    setNewWorkspaceOpen(false);
+    setCreatingWorkspace(true);
+    try {
+      await createCompany({
+        name: trimmedName,
+        slug,
+      });
+      setCompanyName('');
+      setNewWorkspaceOpen(false);
+    } catch (error) {
+      setWorkspaceError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to create company workspace.'
+      );
+    } finally {
+      setCreatingWorkspace(false);
+    }
   };
 
   return (
@@ -235,6 +254,7 @@ export function ProfileScreen() {
         <AppButton
           label="Create Company"
           onPress={() => void handleCreateWorkspace()}
+          isLoading={creatingWorkspace}
         />
       </AppModal>
 

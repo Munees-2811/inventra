@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { Bell, Menu } from 'lucide-react-native';
 
 import { AppText } from '@/components/ui';
 import { Radii, Spacing } from '@/constants/theme';
-import { MOCK_PRODUCTS } from '@/data/mock-inventory';
 import { useTenant } from '@/hooks/use-tenant';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -14,23 +13,24 @@ import { SideMenuModal } from './side-menu-modal';
 interface TopBarProps {
   title: string;
   subtitle?: string;
+  notificationCount?: number;
 }
 
-export function TopBar({ title, subtitle }: TopBarProps) {
+export function TopBar({
+  title,
+  subtitle,
+  notificationCount = 0,
+}: TopBarProps) {
   const { palette } = useTheme();
   const { activeCompany } = useTenant();
   const [menuOpen, setMenuOpen] = useState(false);
-
-  const alertCount = MOCK_PRODUCTS.filter(
-    (p) => p.status !== 'in_stock'
-  ).length;
 
   return (
     <>
       <View style={styles.container}>
         <Pressable
           onPress={() => setMenuOpen(true)}
-          accessibilityLabel="Open modules menu"
+          accessibilityLabel="Open navigation sidebar"
           style={[
             styles.iconButton,
             {
@@ -39,7 +39,7 @@ export function TopBar({ title, subtitle }: TopBarProps) {
             },
           ]}
         >
-          <Ionicons name="menu-outline" size={20} color={palette.text} />
+          <Menu size={20} color={palette.text} />
         </Pressable>
 
         <View style={styles.titleBlock}>
@@ -53,7 +53,7 @@ export function TopBar({ title, subtitle }: TopBarProps) {
 
         <Pressable
           onPress={() => router.push('/modules/alerts')}
-          accessibilityLabel="View low stock alerts"
+          accessibilityLabel="View notifications"
           style={[
             styles.iconButton,
             {
@@ -62,12 +62,8 @@ export function TopBar({ title, subtitle }: TopBarProps) {
             },
           ]}
         >
-          <Ionicons
-            name="notifications-outline"
-            size={20}
-            color={palette.text}
-          />
-          {alertCount > 0 ? (
+          <Bell size={20} color={palette.text} />
+          {notificationCount > 0 ? (
             <View
               style={[
                 styles.alertDot,
@@ -78,7 +74,11 @@ export function TopBar({ title, subtitle }: TopBarProps) {
         </Pressable>
       </View>
 
-      <SideMenuModal visible={menuOpen} onClose={() => setMenuOpen(false)} />
+      <SideMenuModal
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        notificationCount={notificationCount}
+      />
     </>
   );
 }
