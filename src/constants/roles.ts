@@ -10,14 +10,6 @@ const DEFAULT_PERMISSIONS: RolePermissions = {
 };
 
 const ROLE_PERMISSION_MAP: Record<CompanyRole, RolePermissions> = {
-  owner: {
-    canManageCompany: true,
-    canManageMembers: true,
-    canManageWarehouses: true,
-    canManageProducts: true,
-    canRecordMovements: true,
-    canViewReports: true,
-  },
   admin: {
     canManageCompany: true,
     canManageMembers: true,
@@ -26,15 +18,7 @@ const ROLE_PERMISSION_MAP: Record<CompanyRole, RolePermissions> = {
     canRecordMovements: true,
     canViewReports: true,
   },
-  manager: {
-    canManageCompany: false,
-    canManageMembers: false,
-    canManageWarehouses: true,
-    canManageProducts: true,
-    canRecordMovements: true,
-    canViewReports: true,
-  },
-  staff: {
+  employee: {
     canManageCompany: false,
     canManageMembers: false,
     canManageWarehouses: false,
@@ -52,8 +36,6 @@ export function getPermissionsForRole(role: CompanyRole | null): RolePermissions
 }
 
 export const ROLE_LABELS: Record<CompanyRole, string> = {
-  owner: 'Owner',
   admin: 'Admin',
-  manager: 'Manager',
-  staff: 'Staff',
+  employee: 'Employee',
 };

@@ -20,6 +20,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useTenant } from '@/hooks/use-tenant';
 import { useTheme, type ThemePreference } from '@/hooks/use-theme';
 import { getInitials, slugify } from '@/utilities/formatters';
+import { authService } from '@/services/auth.service';
 
 const THEME_OPTIONS: { label: string; value: ThemePreference }[] = [
   { label: 'System', value: 'system' },
@@ -43,6 +44,8 @@ export function ProfileScreen() {
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   const [companyName, setCompanyName] = useState('');
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [fullName, setFullName] = useState(profile?.full_name ?? '');
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
 
   const displayName = profile?.full_name || 'Alex Morgan';
   const initials = getInitials(displayName);
@@ -88,6 +91,13 @@ export function ProfileScreen() {
             <Badge label={ROLE_LABELS[activeRole]} tone="primary" />
           ) : null}
         </View>
+      </AppCard>
+
+      <AppCard style={styles.sectionCard}>
+        <AppText variant="subtitle">Basic profile</AppText>
+        <AppInput label="Full name" value={fullName} onChangeText={setFullName} autoComplete="name" />
+        {profileMessage ? <AppText variant="caption" tone="success">{profileMessage}</AppText> : null}
+        <AppButton label="Save profile" onPress={() => void authService.updateOwnProfile(fullName).then(() => setProfileMessage('Profile updated.')).catch((error: unknown) => setProfileMessage(error instanceof Error ? error.message : 'Unable to save profile.'))} />
       </AppCard>
 
       <AppCard style={styles.sectionCard}>

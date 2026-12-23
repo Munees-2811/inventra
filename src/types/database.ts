@@ -1,4 +1,4 @@
-export type CompanyRole = 'owner' | 'admin' | 'manager' | 'staff';
+export type CompanyRole = 'admin' | 'employee';
 export type MembershipStatus = 'active' | 'invited' | 'suspended';
 export type PlanTier = 'free' | 'starter' | 'growth' | 'enterprise';
 export type StockMovementType = 'in' | 'out' | 'adjustment' | 'transfer';
@@ -128,7 +128,7 @@ export type Database = {
         Update: Partial<Omit<Product, 'id' | 'created_at' | 'updated_at'>>;
         Relationships: [];
       };
-      stock_levels: {
+      warehouse_stock: {
         Row: StockLevel;
         Insert: Omit<StockLevel, 'id' | 'updated_at'> & {
           id?: string;
@@ -144,6 +144,18 @@ export type Database = {
         Update: Partial<Omit<StockMovement, 'id' | 'created_at'>>;
         Relationships: [];
       };
+      employee_warehouse_assignments: {
+        Row: { id: string; company_id: string; user_id: string; warehouse_id: string; assigned_by: string | null; created_at: string; updated_at: string };
+        Insert: { id?: string; company_id: string; user_id: string; warehouse_id: string; assigned_by?: string | null; created_at?: string; updated_at?: string };
+        Update: Partial<{ company_id: string; user_id: string; warehouse_id: string; assigned_by: string | null }>;
+        Relationships: [];
+      };
+      audit_logs: {
+        Row: { id: string; company_id: string; actor_id: string | null; action: string; table_name: string; record_id: string | null; old_data: unknown; new_data: unknown; created_at: string };
+        Insert: { id?: string; company_id: string; actor_id?: string | null; action: string; table_name: string; record_id?: string | null; old_data?: unknown; new_data?: unknown; created_at?: string };
+        Update: Partial<{ action: string; old_data: unknown; new_data: unknown }>;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -155,6 +167,10 @@ export type Database = {
           p_timezone?: string;
         };
         Returns: Company;
+      };
+      update_own_profile: {
+        Args: { p_full_name: string; p_avatar_url?: string | null };
+        Returns: Profile;
       };
     };
     Enums: Record<string, never>;

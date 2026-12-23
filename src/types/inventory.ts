@@ -56,7 +56,7 @@ export interface MockTeamMember {
   id: string;
   name: string;
   email: string;
-  role: 'owner' | 'admin' | 'manager' | 'staff';
+  role: 'admin' | 'employee';
   warehouse: string;
   status: 'active' | 'invited';
 }

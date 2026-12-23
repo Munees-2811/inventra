@@ -8,6 +8,7 @@ export default function ModulesLayout() {
       <Stack.Screen name="suppliers" />
       <Stack.Screen name="team" />
       <Stack.Screen name="alerts" />
+      <Stack.Screen name="activity" />
     </Stack>
   );
 }

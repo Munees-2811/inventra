@@ -140,7 +140,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
           id: `mem-${Date.now()}`,
           company_id: newCompany.id,
           user_id: userId ?? 'demo-user-001',
-          role: 'owner',
+          role: 'admin',
           status: 'active',
           created_at: newCompany.created_at,
           updated_at: newCompany.updated_at,

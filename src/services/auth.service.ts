@@ -61,6 +61,22 @@ export const authService = {
     }
   },
 
+  async updatePassword(password: string) {
+    assertConfigured();
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+  },
+
+  async updateOwnProfile(fullName: string, avatarUrl: string | null = null) {
+    assertConfigured();
+    const { data, error } = await supabase.rpc('update_own_profile', {
+      p_full_name: fullName,
+      p_avatar_url: avatarUrl,
+    });
+    if (error) throw error;
+    return data;
+  },
+
   async getProfile(userId: string): Promise<Profile | null> {
     if (!ENV.isSupabaseConfigured) {
       return null;
