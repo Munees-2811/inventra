@@ -1,318 +1,129 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 
-import { TopBar } from '@/components/navigation/top-bar';
-import {
-  AppButton,
-  AppCard,
-  AppDropdown,
-  AppInput,
-  AppText,
-  Badge,
-  ConfirmDialog,
-  ScreenContainer,
-} from '@/components/ui';
-import { Radii, Spacing } from '@/constants/theme';
-import { MOCK_PRODUCTS, MOCK_WAREHOUSES } from '@/data/mock-inventory';
-import { useTheme } from '@/hooks/use-theme';
-import type { MockProduct } from '@/types';
+import { AppButton, AppCard, AppDropdown, AppInput, AppText, ScreenContainer } from '@/components/ui';
+import { ENV } from '@/constants/env';
+import { Spacing } from '@/constants/theme';
+import { useAuth } from '@/hooks/use-auth';
+import { useTenant } from '@/hooks/use-tenant';
+import { inventoryService } from '@/services/inventory.service';
+import { productService, type InventoryProduct } from '@/services/product.service';
 
-type MovementAction = 'stock_in' | 'stock_out';
+type Warehouse = { id: string; name: string; code: string };
+type Action = 'in' | 'out' | 'adjustment' | 'transfer';
 
 export function ScanScreen() {
-  const { palette } = useTheme();
-  const [skuQuery, setSkuQuery] = useState('ELC-4092');
-  const [matchedProduct, setMatchedProduct] = useState<MockProduct | null>(
-    MOCK_PRODUCTS[0] ?? null
-  );
-  const [action, setAction] = useState<MovementAction>('stock_in');
-  const [quantity, setQuantity] = useState(10);
-  const [warehouse, setWarehouse] = useState(
-    MOCK_WAREHOUSES[0]?.name ?? 'East Hub (EWR)'
-  );
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [lastConfirmation, setLastConfirmation] = useState<string | null>(null);
+  const { activeCompany, activeRole } = useTenant();
+  const { user } = useAuth();
+  const isAdmin = activeRole === 'admin';
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [warehouseId, setWarehouseId] = useState<string | null>(null);
+  const [toWarehouseId, setToWarehouseId] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [product, setProduct] = useState<InventoryProduct | null>(null);
+  const [action, setAction] = useState<Action>('in');
+  const [adjustmentDirection, setAdjustmentDirection] = useState<'increase' | 'decrease'>('decrease');
+  const [quantity, setQuantity] = useState('1');
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [scanned, setScanned] = useState(false);
+  const [permission, requestPermission] = useCameraPermissions();
 
-  const lookupSku = (code: string) => {
-    setSkuQuery(code);
-    const normalized = code.trim().toUpperCase();
-    const found =
-      MOCK_PRODUCTS.find(
-        (p) =>
-          p.sku.toUpperCase() === normalized || p.barcode === code.trim()
-      ) ?? null;
-    setMatchedProduct(found);
-    setLastConfirmation(null);
+  useEffect(() => {
+    if (!activeCompany || !ENV.isSupabaseConfigured) return;
+    let alive = true;
+    void Promise.resolve().then(() => inventoryService.warehouses(activeCompany.id))
+      .then((rows) => { if (alive) { setWarehouses(rows); setWarehouseId((current) => current ?? rows[0]?.id ?? null); setToWarehouseId((current) => current ?? rows[1]?.id ?? null); } })
+      .catch((cause: unknown) => { if (alive) setError(cause instanceof Error ? cause.message : 'Unable to load warehouses.'); });
+    return () => { alive = false; };
+  }, [activeCompany]);
+
+  const lookup = async (value = code) => {
+    if (!activeCompany) return;
+    setBusy(true); setError(null); setSuccess(null);
+    try {
+      const match = await productService.findByCode(activeCompany.id, value, isAdmin);
+      if (!match) throw new Error('No active product with that SKU or barcode is available in your warehouses.');
+      setProduct(match);
+    } catch (cause) { setProduct(null); setError(cause instanceof Error ? cause.message : 'Product lookup failed.'); }
+    finally { setBusy(false); }
   };
 
-  const handleConfirmMovement = () => {
-    if (!matchedProduct) return;
-    const delta = action === 'stock_in' ? quantity : -quantity;
-    const nextQty = Math.max(0, matchedProduct.quantity + delta);
-
-    setMatchedProduct({
-      ...matchedProduct,
-      quantity: nextQty,
-      status:
-        nextQty === 0
-          ? 'out_of_stock'
-          : nextQty <= matchedProduct.reorderPoint
-            ? 'low_stock'
-            : 'in_stock',
-    });
-    setLastConfirmation(
-      `${action === 'stock_in' ? 'Added' : 'Dispatched'} ${quantity} ${matchedProduct.unit} at ${warehouse}.`
-    );
-    setConfirmOpen(false);
+  const startCamera = async () => {
+    if (!permission?.granted) {
+      const result = await requestPermission();
+      if (!result.granted) { setError('Camera access is needed to scan product barcodes.'); return; }
+    }
+    setScanned(false);
+    setCameraOpen(true);
   };
+
+  const onBarcodeScanned = (result: BarcodeScanningResult) => {
+    if (scanned) return;
+    setScanned(true);
+    setCameraOpen(false);
+    setCode(result.data);
+    void lookup(result.data);
+  };
+
+  const commit = async () => {
+    if (!activeCompany || !product || !warehouseId || !user) return;
+    const amount = Number(quantity);
+    if (!Number.isFinite(amount) || amount <= 0) { setError('Enter a quantity greater than zero.'); return; }
+    setBusy(true); setError(null); setSuccess(null);
+    try {
+      if (action === 'transfer') {
+        if (!toWarehouseId || toWarehouseId === warehouseId) throw new Error('Choose a different destination warehouse.');
+        await inventoryService.transfer(activeCompany.id, product.id, warehouseId, toWarehouseId, amount, notes);
+      } else {
+        await inventoryService.record(activeCompany.id, product.id, warehouseId, amount, action, notes, adjustmentDirection === 'decrease');
+      }
+      setSuccess(action === 'transfer' ? 'Stock transfer recorded.' : `${action === 'in' ? 'Stock-in' : action === 'out' ? 'Stock-out' : 'Adjustment'} recorded.`);
+      setProduct(null); setCode(''); setQuantity('1'); setNotes('');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Inventory update failed.'); }
+    finally { setBusy(false); }
+  };
+
+  const warehouseOptions = warehouses.map((warehouse) => ({ label: `${warehouse.name} (${warehouse.code})`, value: warehouse.id }));
+  const actionOptions = (isAdmin ? [
+    { label: 'Stock in', value: 'in' }, { label: 'Stock out', value: 'out' },
+    { label: 'Adjust', value: 'adjustment' }, { label: 'Transfer', value: 'transfer' },
+  ] : [{ label: 'Stock in', value: 'in' }, { label: 'Stock out', value: 'out' }]) as { label: string; value: Action }[];
 
   return (
-    <ScreenContainer keyboardAvoiding>
-      <TopBar title="Scan & Count" subtitle="Barcode & SKU quick-adjust" />
-
-      <AppCard style={styles.scannerCard}>
-        <View
-          style={[
-            styles.viewfinder,
-            {
-              backgroundColor: palette.surfaceElevated,
-              borderColor: palette.primary,
-            },
-          ]}
-        >
-          <Ionicons
-            name="scan-outline"
-            size={44}
-            color={palette.primary}
-          />
-          <AppText variant="subtitle">Ready to Scan Barcode</AppText>
-          <AppText variant="caption" tone="secondary" style={styles.centered}>
-            Camera scanner integrates in native builds. Tap a sample SKU below
-            or enter a code manually.
-          </AppText>
-        </View>
-
-        <View style={styles.quickPicks}>
-          {MOCK_PRODUCTS.slice(0, 3).map((item) => (
-            <Pressable
-              key={item.id}
-              onPress={() => lookupSku(item.sku)}
-              style={[
-                styles.quickChip,
-                {
-                  backgroundColor:
-                    matchedProduct?.id === item.id
-                      ? palette.primaryMuted
-                      : palette.surfaceElevated,
-                },
-              ]}
-            >
-              <AppText
-                variant="caption"
-                weight="600"
-                tone={matchedProduct?.id === item.id ? 'primary' : 'secondary'}
-              >
-                {item.sku}
-              </AppText>
-            </Pressable>
-          ))}
-        </View>
-
-        <AppInput
-          label="Manual SKU / Barcode Lookup"
-          placeholder="Enter SKU or 13-digit barcode"
-          autoCapitalize="characters"
-          value={skuQuery}
-          onChangeText={lookupSku}
-          leftIcon={
-            <Ionicons
-              name="barcode-outline"
-              size={18}
-              color={palette.textSecondary}
-            />
-          }
-        />
+    <ScreenContainer>
+      <AppText variant="title">Product lookup</AppText>
+      <AppText variant="body" tone="secondary">Scan with a connected barcode reader or enter the SKU/barcode below.</AppText>
+      <AppCard style={styles.card}>
+        <AppInput label="SKU or barcode" value={code} onChangeText={setCode} autoCapitalize="characters" returnKeyType="search" onSubmitEditing={() => void lookup()} leftIcon={<Ionicons name="barcode-outline" size={20} />} />
+        <AppButton label="Find product" onPress={() => void lookup()} isLoading={busy} variant="secondary" />
+        <AppButton label="Scan barcode with camera" variant="outline" onPress={() => void startCamera()} leftIcon={<Ionicons name="camera-outline" size={18} />} />
       </AppCard>
-
-      {matchedProduct ? (
-        <AppCard style={styles.resultCard}>
-          <View style={styles.resultHeader}>
-            <View style={styles.resultMeta}>
-              <AppText variant="caption" tone="primary" weight="600">
-                {matchedProduct.sku}
-              </AppText>
-              <AppText variant="subtitle">{matchedProduct.name}</AppText>
-            </View>
-            <Badge
-              label={`${matchedProduct.quantity} ${matchedProduct.unit}`}
-              tone={
-                matchedProduct.status === 'in_stock'
-                  ? 'success'
-                  : matchedProduct.status === 'low_stock'
-                    ? 'warning'
-                    : 'danger'
-              }
-            />
-          </View>
-
-          <View style={styles.modeRow}>
-            {(
-              [
-                { label: 'Stock In (+)', value: 'stock_in' },
-                { label: 'Stock Out (-)', value: 'stock_out' },
-              ] as const
-            ).map((opt) => (
-              <AppButton
-                key={opt.value}
-                label={opt.label}
-                variant={action === opt.value ? 'primary' : 'outline'}
-                onPress={() => setAction(opt.value)}
-                style={styles.modeButton}
-              />
-            ))}
-          </View>
-
-          <AppDropdown
-            label="Target Warehouse"
-            value={warehouse}
-            options={MOCK_WAREHOUSES.map((w) => ({
-              label: w.name,
-              value: w.name,
-            }))}
-            onSelect={setWarehouse}
-          />
-
-          <View style={styles.stepperRow}>
-            <AppText variant="label" tone="secondary">
-              Adjustment Quantity
-            </AppText>
-            <View style={styles.stepperControls}>
-              <Pressable
-                onPress={() => setQuantity((q) => Math.max(1, q - 5))}
-                style={[
-                  styles.stepBtn,
-                  { backgroundColor: palette.surfaceElevated },
-                ]}
-              >
-                <Ionicons name="remove" size={18} color={palette.text} />
-              </Pressable>
-              <AppText variant="heading" style={styles.qtyText}>
-                {quantity}
-              </AppText>
-              <Pressable
-                onPress={() => setQuantity((q) => q + 5)}
-                style={[
-                  styles.stepBtn,
-                  { backgroundColor: palette.surfaceElevated },
-                ]}
-              >
-                <Ionicons name="add" size={18} color={palette.text} />
-              </Pressable>
-            </View>
-          </View>
-
-          {lastConfirmation ? (
-            <AppText variant="caption" tone="success">
-              {lastConfirmation}
-            </AppText>
-          ) : null}
-
-          <AppButton
-            label={
-              action === 'stock_in'
-                ? `Record Stock In (+${quantity})`
-                : `Record Stock Out (-${quantity})`
-            }
-            onPress={() => setConfirmOpen(true)}
-          />
-        </AppCard>
-      ) : (
-        <AppCard>
-          <AppText variant="body" tone="secondary" style={styles.centered}>
-            No product found for &quot;{skuQuery}&quot;. Tap one of the sample
-            SKUs above to preview.
-          </AppText>
-        </AppCard>
-      )}
-
-      <ConfirmDialog
-        visible={confirmOpen}
-        title="Confirm Stock Movement"
-        message={`${action === 'stock_in' ? 'Add' : 'Remove'} ${quantity} ${matchedProduct?.unit ?? 'units'} for ${matchedProduct?.sku ?? ''} at ${warehouse}?`}
-        confirmLabel="Confirm"
-        onConfirm={handleConfirmMovement}
-        onCancel={() => setConfirmOpen(false)}
-      />
+      {cameraOpen ? <AppCard style={styles.cameraCard}>
+        <CameraView active={cameraOpen} style={styles.camera} facing="back" barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'] }} onBarcodeScanned={scanned ? undefined : onBarcodeScanned} />
+        <AppButton label="Cancel scan" variant="secondary" onPress={() => setCameraOpen(false)} />
+      </AppCard> : null}
+      {product ? <AppCard style={styles.card}>
+        <AppText variant="heading">{product.name}</AppText>
+        <AppText variant="caption" tone="secondary">{product.sku} · Available {product.quantity} {product.unit}</AppText>
+        <AppDropdown label="Warehouse" value={warehouseId} options={warehouseOptions} onSelect={setWarehouseId} placeholder="Select warehouse" />
+        <AppDropdown label="Operation" value={action} options={actionOptions} onSelect={setAction} />
+        {action === 'adjustment' ? <AppDropdown label="Adjustment" value={adjustmentDirection} options={[{ label: 'Decrease stock', value: 'decrease' }, { label: 'Increase stock', value: 'increase' }]} onSelect={setAdjustmentDirection} /> : null}
+        {action === 'transfer' ? <AppDropdown label="Destination" value={toWarehouseId} options={warehouseOptions.filter((item) => item.value !== warehouseId)} onSelect={setToWarehouseId} placeholder="Select destination" /> : null}
+        <AppInput label="Quantity" value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad" />
+        <AppInput label="Notes (optional)" value={notes} onChangeText={setNotes} />
+        {action === 'adjustment' ? <AppText variant="caption" tone="warning">Adjustments are admin-only and will be recorded in the movement ledger.</AppText> : null}
+        <AppButton label="Confirm inventory operation" onPress={() => void commit()} isLoading={busy} />
+      </AppCard> : null}
+      {error ? <AppCard><AppText variant="body" tone="danger">{error}</AppText></AppCard> : null}
+      {success ? <AppCard><AppText variant="body" tone="success">{success}</AppText></AppCard> : null}
     </ScreenContainer>
   );
 }
 
-const styles = StyleSheet.create({
-  scannerCard: {
-    gap: Spacing.md,
-  },
-  viewfinder: {
-    borderRadius: Radii.lg,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    padding: Spacing.xl,
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  centered: {
-    textAlign: 'center',
-  },
-  quickPicks: {
-    flexDirection: 'row',
-    gap: Spacing.xs,
-    flexWrap: 'wrap',
-  },
-  quickChip: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Radii.full,
-  },
-  resultCard: {
-    gap: Spacing.md,
-  },
-  resultHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
-  },
-  resultMeta: {
-    flex: 1,
-    gap: 2,
-  },
-  modeRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  modeButton: {
-    flex: 1,
-    minHeight: 42,
-  },
-  stepperRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  stepperControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-  },
-  stepBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: Radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qtyText: {
-    minWidth: 36,
-    textAlign: 'center',
-  },
-});
+const styles = StyleSheet.create({ card: { gap: Spacing.md }, cameraCard: { gap: Spacing.md }, camera: { height: 260, borderRadius: 14, overflow: 'hidden' }, });
