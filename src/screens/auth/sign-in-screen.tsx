@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Link } from 'expo-router';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Link, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import {
@@ -12,19 +12,31 @@ import {
   ScreenContainer,
 } from '@/components/ui';
 import { ENV } from '@/constants/env';
-import { Spacing } from '@/constants/theme';
+import { Radii, Spacing } from '@/constants/theme';
 import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/hooks/use-theme';
+import type { CompanyRole } from '@/types';
 import { validateEmail, validatePassword } from '@/utilities/validators';
 
 export function SignInScreen() {
   const { palette } = useTheme();
   const { signIn } = useAuth();
+  const params = useLocalSearchParams<{ role?: string }>();
 
+  const [portal, setPortal] = useState<CompanyRole>(
+    params.role === 'employee' ? 'employee' : 'admin'
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const isAdminPortal = portal === 'admin';
+
+  const switchPortal = (next: CompanyRole) => {
+    setPortal(next);
+    setErrorMessage(null);
+  };
 
   const handleSignIn = async () => {
     const emailError = validateEmail(email);
@@ -42,7 +54,7 @@ export function SignInScreen() {
     setErrorMessage(null);
     setIsSubmitting(true);
     try {
-      await signIn({ email, password });
+      await signIn({ email, password, expectedRole: portal });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Unable to sign in.';
@@ -61,7 +73,7 @@ export function SignInScreen() {
           <Ionicons name="layers-outline" size={28} color={palette.primary} />
         </View>
         <AppText variant="title">InventoryPro</AppText>
-        <AppText variant="body" tone="secondary">
+        <AppText variant="body" tone="secondary" style={styles.centered}>
           Multi-company inventory & warehouse operations
         </AppText>
       </View>
@@ -76,12 +88,89 @@ export function SignInScreen() {
         </AppCard>
       ) : null}
 
+      {/* Separate Admin & Employee Login Selector */}
+      <View
+        style={[
+          styles.portalSwitcher,
+          {
+            backgroundColor: palette.surfaceElevated,
+            borderColor: palette.borderSubtle,
+          },
+        ]}
+      >
+        <Pressable
+          onPress={() => switchPortal('admin')}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: isAdminPortal }}
+          style={[
+            styles.portalTab,
+            isAdminPortal && {
+              backgroundColor: palette.surface,
+              borderColor: palette.primary,
+            },
+          ]}
+        >
+          <Ionicons
+            name="shield-checkmark-outline"
+            size={18}
+            color={isAdminPortal ? palette.primary : palette.textSecondary}
+          />
+          <AppText
+            variant="label"
+            tone={isAdminPortal ? 'primary' : 'secondary'}
+          >
+            Admin Login
+          </AppText>
+        </Pressable>
+
+        <Pressable
+          onPress={() => switchPortal('employee')}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: !isAdminPortal }}
+          style={[
+            styles.portalTab,
+            !isAdminPortal && {
+              backgroundColor: palette.surface,
+              borderColor: palette.primary,
+            },
+          ]}
+        >
+          <Ionicons
+            name="person-outline"
+            size={18}
+            color={!isAdminPortal ? palette.primary : palette.textSecondary}
+          />
+          <AppText
+            variant="label"
+            tone={!isAdminPortal ? 'primary' : 'secondary'}
+          >
+            Employee Login
+          </AppText>
+        </Pressable>
+      </View>
+
       <AppCard style={styles.formCard}>
-        <AppText variant="heading">Sign in</AppText>
+        <View style={styles.cardHeader}>
+          <AppText variant="heading">
+            {isAdminPortal ? 'Admin Sign In' : 'Employee Sign In'}
+          </AppText>
+          <Badge
+            label={isAdminPortal ? 'Company Admin' : 'Invite Only'}
+            tone={isAdminPortal ? 'primary' : 'neutral'}
+          />
+        </View>
+
+        <AppText variant="caption" tone="secondary">
+          {isAdminPortal
+            ? 'Manage products, warehouses, inventory, and invite employees.'
+            : 'Sign in with the email invited by your company Admin.'}
+        </AppText>
 
         <AppInput
-          label="Work Email"
-          placeholder="you@company.com"
+          label={isAdminPortal ? 'Admin Email' : 'Work Email'}
+          placeholder={
+            isAdminPortal ? 'admin@company.com' : 'employee@company.com'
+          }
           autoCapitalize="none"
           autoComplete="email"
           keyboardType="email-address"
@@ -119,7 +208,9 @@ export function SignInScreen() {
         ) : null}
 
         <AppButton
-          label="Sign In"
+          label={
+            isAdminPortal ? 'Sign In as Admin' : 'Sign In as Employee'
+          }
           onPress={() => void handleSignIn()}
           isLoading={isSubmitting}
         />
@@ -130,12 +221,31 @@ export function SignInScreen() {
               Forgot password?
             </AppText>
           </Link>
-          <Link href="/(auth)/sign-up" asChild>
-            <AppText variant="label" tone="primary">
-              Create account
-            </AppText>
-          </Link>
+
+          {isAdminPortal ? (
+            <Link href="/(auth)/sign-up" asChild>
+              <AppText variant="label" tone="primary">
+                Create admin account
+              </AppText>
+            </Link>
+          ) : null}
         </View>
+
+        {!isAdminPortal ? (
+          <AppCard elevated style={styles.inviteNotice}>
+            <View style={styles.inviteRow}>
+              <Ionicons
+                name="mail-open-outline"
+                size={18}
+                color={palette.primary}
+              />
+              <AppText variant="caption" tone="secondary" style={styles.flex}>
+                Employees cannot create accounts directly. Ask your company
+                Admin to invite your email from the Employees module.
+              </AppText>
+            </View>
+          </AppCard>
+        ) : null}
       </AppCard>
     </ScreenContainer>
   );
@@ -144,11 +254,14 @@ export function SignInScreen() {
 const styles = StyleSheet.create({
   container: {
     justifyContent: 'center',
-    gap: Spacing.xl,
+    gap: Spacing.lg,
   },
   header: {
     alignItems: 'center',
     gap: Spacing.xs,
+  },
+  centered: {
+    textAlign: 'center',
   },
   logoBox: {
     width: 56,
@@ -161,12 +274,48 @@ const styles = StyleSheet.create({
   noticeCard: {
     gap: Spacing.xs,
   },
+  portalSwitcher: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    gap: 4,
+  },
+  portalTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    paddingVertical: 10,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
   formCard: {
     gap: Spacing.md,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   linksRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     paddingTop: Spacing.xs,
+  },
+  inviteNotice: {
+    padding: Spacing.md,
+  },
+  inviteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  flex: {
+    flex: 1,
   },
 });

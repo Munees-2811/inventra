@@ -125,7 +125,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setDemoSignedIn(true);
       return;
     }
-    await authService.signIn(payload);
+
+    const data = await authService.signIn(payload);
+
+    if (payload.expectedRole && data.user) {
+      const { data: memberships, error: membershipError } = await supabase
+        .from('company_members')
+        .select('role,status')
+        .eq('user_id', data.user.id);
+
+      if (membershipError) {
+        await authService.signOut();
+        throw new Error('Unable to verify your account role. Please try again.');
+      }
+
+      const activeMemberships = (memberships ?? []).filter(
+        (m) => m.status === 'active' || m.status === 'invited'
+      );
+
+      if (payload.expectedRole === 'employee') {
+        const hasEmployeeAccess = activeMemberships.some(
+          (m) => m.role === 'employee'
+        );
+        if (!hasEmployeeAccess) {
+          await authService.signOut();
+          const hasAdmin = activeMemberships.some((m) => m.role === 'admin');
+          throw new Error(
+            hasAdmin
+              ? 'This is an Admin account. Please switch to Admin Login.'
+              : 'No employee invitation found for this account. Ask your company Admin to invite you.'
+          );
+        }
+      } else if (payload.expectedRole === 'admin') {
+        const hasAdminAccess = activeMemberships.some(
+          (m) => m.role === 'admin' && m.status === 'active'
+        );
+        if (activeMemberships.length > 0 && !hasAdminAccess) {
+          await authService.signOut();
+          throw new Error(
+            'This is an Employee account. Please switch to Employee Login.'
+          );
+        }
+      }
+    }
   }, []);
 
   const signUp = useCallback(async (payload: SignUpPayload) => {

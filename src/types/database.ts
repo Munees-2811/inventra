@@ -185,6 +185,7 @@ export type Database = {
       apply_stock_movement: { Args: { p_company_id: string; p_product_id: string; p_warehouse_id: string; p_quantity_delta: number; p_movement_type: 'in' | 'out' | 'adjustment'; p_reference?: string | null; p_notes?: string | null }; Returns: StockMovement };
       transfer_stock: { Args: { p_company_id: string; p_product_id: string; p_from_warehouse_id: string; p_to_warehouse_id: string; p_quantity: number; p_notes?: string | null }; Returns: string };
       generate_product_barcode: { Args: { p_company_id: string; p_product_id: string }; Returns: string };
+      delete_product_safely: { Args: { p_company_id: string; p_product_id: string }; Returns: boolean };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

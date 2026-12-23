@@ -1,10 +1,11 @@
 import type { Session, User } from '@supabase/supabase-js';
 
-import type { Profile } from './database';
+import type { CompanyRole, Profile } from './database';
 
 export interface SignInPayload {
   email: string;
   password: string;
+  expectedRole?: CompanyRole;
 }
 
 export interface SignUpPayload {

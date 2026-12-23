@@ -8,6 +8,7 @@ import {
   AppCard,
   AppInput,
   AppText,
+  Badge,
   ScreenContainer,
 } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -52,7 +53,7 @@ export function SignUpScreen() {
       const result = await signUp({ fullName, email, password });
       if (result.needsEmailVerification) {
         setSuccessMessage(
-          'Account created. Check your inbox to verify your email before signing in.'
+          'Admin account created. Check your inbox to verify your email before signing in.'
         );
       } else {
         router.replace('/(tabs)');
@@ -69,9 +70,10 @@ export function SignUpScreen() {
   return (
     <ScreenContainer keyboardAvoiding contentStyle={styles.container}>
       <View style={styles.header}>
-        <AppText variant="title">Create your account</AppText>
+        <Badge label="Admin Registration Only" tone="primary" />
+        <AppText variant="title">Create Admin Account</AppText>
         <AppText variant="body" tone="secondary">
-          Start managing inventory across warehouses and teams
+          Register as a company Admin to set up warehouses and invite employees.
         </AppText>
       </View>
 
@@ -92,8 +94,8 @@ export function SignUpScreen() {
         />
 
         <AppInput
-          label="Work Email"
-          placeholder="you@company.com"
+          label="Admin Work Email"
+          placeholder="admin@company.com"
           autoCapitalize="none"
           autoComplete="email"
           keyboardType="email-address"
@@ -136,16 +138,29 @@ export function SignUpScreen() {
         ) : null}
 
         <AppButton
-          label="Create Account"
+          label="Create Admin Account"
           onPress={() => void handleSignUp()}
           isLoading={isSubmitting}
         />
 
+        <AppCard elevated style={styles.employeeNote}>
+          <AppText variant="caption" tone="secondary">
+            Are you an employee? Employees cannot sign up here — ask your Admin
+            to send an invitation, then use{' '}
+            <Link href="/(auth)/sign-in?role=employee" asChild>
+              <AppText variant="caption" tone="primary" weight="600">
+                Employee Login
+              </AppText>
+            </Link>
+            .
+          </AppText>
+        </AppCard>
+
         <View style={styles.footerRow}>
           <AppText variant="body" tone="secondary">
-            Already have an account?{' '}
+            Already have an admin account?{' '}
           </AppText>
-          <Link href="/(auth)/sign-in" asChild>
+          <Link href="/(auth)/sign-in?role=admin" asChild>
             <AppText variant="label" tone="primary">
               Sign in
             </AppText>
@@ -159,13 +174,16 @@ export function SignUpScreen() {
 const styles = StyleSheet.create({
   container: {
     justifyContent: 'center',
-    gap: Spacing.xl,
+    gap: Spacing.lg,
   },
   header: {
     gap: Spacing.xs,
   },
   formCard: {
     gap: Spacing.md,
+  },
+  employeeNote: {
+    padding: Spacing.md,
   },
   footerRow: {
     flexDirection: 'row',
